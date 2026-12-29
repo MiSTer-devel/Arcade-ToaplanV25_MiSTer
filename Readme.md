@@ -12,6 +12,7 @@
 | [**Grind Stormer - V-Five**](https://en.wikipedia.org/wiki/Grind_Stormer) |
 | [**Knuckle Bash**](https://en.wikipedia.org/wiki/Knuckle_Bash) |
 | [**Batsugun / Special Version**](https://en.wikipedia.org/wiki/Batsugun) |
+| **Dynamic Trial 7 / Car Fighting** (prototype) |
 
 **This core adds `[MD]` to the MRA names, allowing them be installed alongside any future versions**
 
@@ -26,6 +27,18 @@ filter = !arcade-toaplanv25
 ```
 
 _If you have a board for one of the games in this core, and want to help improve it, please get in touch!_
+
+### Dynamic Trial 7 (DT7)
+
+Build the prototype from source and load **Car Fighting (Korea, Taito license)** with `dt7.zip`.
+Each MRA supplies a 512-byte EEPROM preset and keeps a separate NVRAM file.
+The USA presets enable Discount Coin (two coins per credit). Other regions
+have a coinage bug in the prototype. Use **Service Credit** or press **9**
+for the first cabinet and **0** for the second.
+
+Under **Video Settings**, **DT7 Monitor** selects the single-screen picture and audio. Set **DT7 HDMI** to **Both Monitors** to display both cabinets side by side at 480×320. Direct Video follows the selected monitor.
+
+DT7 supports EEPROM saves. Save states are disabled for this board.
 
 ### Save states
 

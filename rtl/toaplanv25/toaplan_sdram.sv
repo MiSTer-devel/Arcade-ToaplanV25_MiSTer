@@ -4,7 +4,7 @@ module toaplan_sdram #(
     parameter int INIT_PAUSE=20000,
     parameter int CAP_DELAY=1
 ) (
-    input  wire logic                 clk, rst, run, has_oki,
+    input  wire logic                 clk, rst, run, has_oki, dt7,
     input  wire logic                 refresh_sync,   // each raster frame start: restart the refresh count
     input  wire logic                 preload, preload_write,
     input  wire logic [25:0]          preload_addr,
@@ -16,6 +16,10 @@ module toaplan_sdram #(
     input  wire logic [17:0]          s0_addr,
     output logic                 s0_dst, s0_busy,
     output logic [15:0]          s0_rdata,
+    input  wire logic                 sub_rd,
+    input  wire logic [17:0]          sub_addr, oki_b_addr,
+    output logic                 sub_dst, sub_busy, oki_b_ok,
+    output logic [7:0]           oki_b_data,
     input wire [1:0][1:0] gfx_plane,
     input  wire logic [3:0]           gfx_request,
     output logic [3:0]           gfx_ready,
@@ -47,12 +51,15 @@ module toaplan_sdram #(
     wire io_reset = rst || !run || !initialized || preload;
     // Program fetch lines go stale only with the memory itself: cold reset, initialisation, a download.
     assign fetch_inval = rst || !initialized || preload;
-    wire [5:0] slot_read, slot_busy;
-    wire [15:0] slot_oki;
+    wire [7:0] slot_read, slot_busy;
+    wire [1:0][15:0] slot_oki;
     wire [3:0][63:0] slot_gfx;
     wire [3:0][22:0] gfx_slot_addr;
-    wire [5:0] slot_done;
+    wire [7:0] slot_done;
     wire [11:0] slot_dst;
+    assign slot_read[6] = sub_rd && dt7;
+    assign sub_busy = slot_busy[6];
+    assign sub_dst = slot_dst[2];
     assign slot_read[0] = s0_rd;
     assign s0_dst = slot_dst[0];
     assign s0_busy = slot_busy[0];
@@ -68,40 +75,57 @@ module toaplan_sdram #(
         );
     end endgenerate
 
-    logic [16:0] oki_requested, oki_cached;
-    logic [15:0] oki_word;
-    logic oki_valid;
-    wire oki_response;
-    wire [15:0] oki_reply;
-    wire oki_reset = io_reset || !has_oki;
-    assign oki_ok = !oki_reset && oki_valid && oki_addr[17:1]==oki_cached;
-    assign oki_data = oki_addr[0] ? oki_word[15:8] : oki_word[7:0];
-    always_ff @(posedge clk) begin
-        if (oki_reset) oki_valid <= 1'b0;
-        else begin
-            if (slot_read[1]) oki_requested <= oki_addr[17:1];
-            if (oki_response) begin
-                oki_cached <= oki_requested;
-                oki_word <= oki_reply;
-                oki_valid <= 1'b1;
+    // Independent address latches let each OKI advance at its own rate.
+    generate for (g=0; g<2; g=g+1) begin : adpcm
+        localparam int chip = g;
+        localparam int SLOT = chip==0 ? 1 : 7;
+        wire [17:0] address = chip==0 ? oki_addr : oki_b_addr;
+        wire hit;
+        wire [7:0] value;
+        if (chip==0) begin
+            assign oki_data = value;
+            assign oki_ok = hit;
+        end else begin
+            assign oki_b_data = value;
+            assign oki_b_ok = hit;
+        end
+        logic [16:0] oki_requested, oki_cached;
+        logic [15:0] oki_word;
+        logic oki_valid;
+        wire oki_response;
+        wire [15:0] oki_reply;
+        wire oki_reset = io_reset || !(chip==0 ? has_oki : dt7);
+        assign hit = !oki_reset && oki_valid && address[17:1]==oki_cached;
+        assign value = address[0] ? oki_word[15:8] : oki_word[7:0];
+        always_ff @(posedge clk) begin
+            if (oki_reset) oki_valid <= 1'b0;
+            else begin
+                if (slot_read[SLOT]) oki_requested <= address[17:1];
+                if (oki_response) begin
+                    oki_cached <= oki_requested;
+                    oki_word <= oki_reply;
+                    oki_valid <= 1'b1;
+                end
             end
         end
-    end
-    toaplan_rom_slot #(.TAG_WIDTH(1)) samples (
-        .clk(clk),.rst(oki_reset),.request(!oki_ok),.ready(),.req_tag(1'b0),
-        .response(oki_response),.consume(1'b1),.rsp_tag(),.data(oki_reply),
-        .slot_read(slot_read[1]),.slot_busy(slot_busy[1]),.slot_done(slot_done[1]),.slot_data(slot_oki)
-    );
+        toaplan_rom_slot #(.TAG_WIDTH(1)) samples (
+            .clk(clk),.rst(oki_reset),.request(!hit),.ready(),.req_tag(1'b0),
+            .response(oki_response),.consume(1'b1),.rsp_tag(),.data(oki_reply),
+            .slot_read(slot_read[SLOT]),.slot_busy(slot_busy[SLOT]),.slot_done(slot_done[SLOT]),.slot_data(slot_oki[chip])
+        );
+
+    end endgenerate
 
     // The upstream F95 schedule is used unchanged on the slower 81 MHz
-    // physical clock. Six ROM clients occupy two mirror pairs on chip zero.
+    // physical clock. Eight ROM clients occupy two mirror pairs on chip zero.
     ikautil_sdram #(
         .FREQ(95),.BL0(4),.BL1(4),.DQM_SHARED(1),.RFSHCNT(1),.INIT_PAUSE(INIT_PAUSE),.CAP_DELAY(CAP_DELAY),
         .W7_LA(1),                          // the issue stage from t2_sdram_la's exact lookahead registers (Toaplan2 P11)
         .SLOT0_DW(64),.SLOT1_DW(16),.SLOT4_DW(64),.SLOT5_DW(64),.SLOT6_DW(64),.SLOT7_DW(64),
         .SLOT0_SA(23'd0),.SLOT1_SA(OKI_BASE[22:0]),.SLOT4_SA(GP0_BASE[22:0]),.SLOT5_SA(GP1_BASE[22:0]),
         .SLOT6_SA(GP0_BASE[22:0]),.SLOT7_SA(GP1_BASE[22:0]),
-        .SLOT2_EN(0),.SLOT3_EN(0),
+        .SLOT2_DW(64),.SLOT2_SA(SUB_BASE[22:0]),
+        .SLOT3_DW(16),.SLOT3_SA(OKI_BASE[22:0]),
         .SLOT8_EN(0),.SLOT9_EN(0),.SLOT10_EN(0),.SLOT11_EN(0)
     ) ram (
         .i_CLK(clk),.i_RST_n(!rst),.i_RFSH(refresh),.o_INIT_DONE(initialized),
@@ -114,17 +138,19 @@ module toaplan_sdram #(
         .i_SLOT0_A({5'd0,s0_addr}),.i_SLOT0_RD(slot_read[0]),.o_SLOT0_BUSY(slot_busy[0]),
         .o_SLOT0_RDY(slot_done[0]),.o_SLOT0_DO(),
         .i_SLOT1_A({6'd0,oki_addr[17:1]}),.i_SLOT1_RD(slot_read[1]),.o_SLOT1_BUSY(slot_busy[1]),
-        .o_SLOT1_RDY(slot_done[1]),.o_SLOT1_DO(slot_oki),
+        .o_SLOT1_RDY(slot_done[1]),.o_SLOT1_DO(slot_oki[0]),
         .i_SLOT4_A(gfx_slot_addr[0]),.i_SLOT4_RD(slot_read[2]),.o_SLOT4_BUSY(slot_busy[2]),
         .o_SLOT4_RDY(slot_done[2]),.o_SLOT4_DO(slot_gfx[0]),
         .i_SLOT5_A(gfx_slot_addr[1]),.i_SLOT5_RD(slot_read[3]),.o_SLOT5_BUSY(slot_busy[3]),
         .o_SLOT5_RDY(slot_done[3]),.o_SLOT5_DO(slot_gfx[1]),
-        .i_SLOT2_A(23'd0),.i_SLOT2_RD(1'b0),.i_SLOT3_A(23'd0),.i_SLOT3_RD(1'b0),
+        .i_SLOT2_A({5'd0,sub_addr}),.i_SLOT2_RD(slot_read[6]),.o_SLOT2_BUSY(slot_busy[6]),
+        .o_SLOT2_RDY(slot_done[6]),.o_SLOT2_DO(),
+        .i_SLOT3_A({6'd0,oki_b_addr[17:1]}),.i_SLOT3_RD(slot_read[7]),.o_SLOT3_BUSY(slot_busy[7]),
+        .o_SLOT3_RDY(slot_done[7]),.o_SLOT3_DO(slot_oki[1]),
         .i_SLOT6_A(gfx_slot_addr[2]),.i_SLOT6_RD(slot_read[4]),.o_SLOT6_BUSY(slot_busy[4]),
         .o_SLOT6_RDY(slot_done[4]),.o_SLOT6_DO(slot_gfx[2]),
         .i_SLOT7_A(gfx_slot_addr[3]),.i_SLOT7_RD(slot_read[5]),.o_SLOT7_BUSY(slot_busy[5]),
         .o_SLOT7_RDY(slot_done[5]),.o_SLOT7_DO(slot_gfx[3]),
-        .o_SLOT2_BUSY(),.o_SLOT2_RDY(),.o_SLOT2_DO(),.o_SLOT3_BUSY(),.o_SLOT3_RDY(),.o_SLOT3_DO(),
         .o_SLOT8_BUSY(),.o_SLOT8_RDY(),.o_SLOT8_DO(),.o_SLOT9_BUSY(),.o_SLOT9_RDY(),.o_SLOT9_DO(),
         .o_SLOT10_BUSY(),.o_SLOT10_RDY(),.o_SLOT10_DO(),.o_SLOT11_BUSY(),.o_SLOT11_RDY(),.o_SLOT11_DO(),
         .i_SLOT8_A(23'd0),.i_SLOT8_RD(1'b0),.i_SLOT8_WR(1'b0),.i_SLOT8_DI(16'd0),

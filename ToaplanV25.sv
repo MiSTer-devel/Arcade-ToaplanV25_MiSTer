@@ -37,6 +37,10 @@ module emu (
         "h5P1O[5:4],Rotate Screen,No,Yes,No (Flip);",
         "P1-;",
         "P1O[2],Scandoubler,Off,On;",
+        "D7P1O[86],DT7 Monitor,Left,Right;",
+`ifdef MISTER_FB
+        "D8P1O[87],DT7 HDMI,One Monitor,Both Monitors;",
+`endif
         "P1-;",
         "D1P1O[75:71],CRT H Offset,0,+1,+2,+3,+4,+5,+6,+7,+8,+9,+10,+11,+12,+13,+14,-14,-13,-12,-11,-10,-9,-8,-7,-6,-5,-4,-3,-2,-1;",
         "D1P1O[80:76],CRT V Offset,0,+1,+2,+3,+4,+5,+6,+7,+8,+9,+10,+11,+12,+13,+14,-14,-13,-12,-11,-10,-9,-8,-7,-6,-5,-4,-3,-2,-1;",
@@ -88,13 +92,14 @@ module emu (
     wire [4:0] eep_state_index;
     wire [63:0] eep_state_q;
     wire fixeight, knuckle, rotate, framebuffer, raster_frame_start;
+    wire dt7, pair_mode, dt7_wait, dt7_upload;
     wire doubling, video_mode_change;
     wire want_double = forced_scandoubler || status[2];
     wire width_blocked = framebuffer || want_double;
     // Keep host file decode outside the CPUs' reset and bus response paths.
     (* preserve *) logic board_reset = 1'b1;
-    wire state_media_ready = !board_reset && score_layout_valid;
-    assign wait_hps = rom_wait || eeprom_wait;
+    wire state_media_ready = !board_reset && score_layout_valid && !dt7;
+    assign wait_hps = rom_wait || eeprom_wait || dt7_wait;
 
     logic [127:0] status_feedback;
     always_comb begin
@@ -107,12 +112,13 @@ module emu (
     hps_io #(.CONF_STR(CONF_STR),.CONF_STR_BRAM(1)) hps (
         .clk_sys(clk),.HPS_BUS(HPS_BUS),.status(status),
         .status_in(status_feedback),.status_set(state_slot_update),
-        .status_menumask({9'd0,width_blocked,knuckle,!state_media_ready || state_claim,!score_layout_valid,
-                          width_blocked || !status[81],framebuffer,fixeight}),
+        .status_menumask({7'd0,!dt7 || direct_video,!dt7,width_blocked,knuckle,!state_media_ready || state_claim,
+                          !(score_layout_valid || dt7),
+                          width_blocked || !status[81],framebuffer,fixeight || dt7}),
         .buttons(buttons),
         .joystick_0(joy1),.joystick_1(joy2),.joystick_2(joy3),.ps2_key(ps2_key),
         .ioctl_download(download),.ioctl_index(index),.ioctl_addr(address),.ioctl_wr(wr),
-        .ioctl_dout(data),.ioctl_wait(wait_hps),.ioctl_upload(upload),.ioctl_upload_req(score_upload_request),
+        .ioctl_dout(data),.ioctl_wait(wait_hps),.ioctl_upload(upload),.ioctl_upload_req(score_upload_request || dt7_upload),
         .ioctl_upload_index(8'd2),.ioctl_din(upload_data),
         .gamma_bus(gamma_bus),.forced_scandoubler(forced_scandoubler),.direct_video(direct_video),
         .video_rotated(video_rotated),.new_vmode(video_mode_change),.info_req(state_info_req),.info(state_info)
@@ -132,6 +138,7 @@ module emu (
 
     toaplan_profiles::board_t board_id;
     toaplan_profiles::features_t straps;
+    assign dt7 = board_id==toaplan_profiles::DT7;
     assign straps = toaplan_profiles::features(board_id);
     assign fixeight = straps.fx_io;
     assign knuckle = straps.kb_io;
@@ -163,6 +170,30 @@ module emu (
         .inspect_read(eeprom_inspect),.inspect_addr(eeprom_inspect_addr),.snapshot_done(eeprom_snapshot),
         .inspect_data(eeprom_inspect_word)
     );
+    // DT7 has a 256-word serial EEPROM. MRA index 3 holds the seed in
+    // MAME byte order. A per-title NVRAM transfer at index 2 supersedes it.
+    wire trial_ready, trial_loading, trial_write, trial_busy, trial_changed, trial_read;
+    wire [7:0] trial_address, trial_inspect, trial_upload;
+    wire [15:0] trial_word, trial_readback;
+    toaplan_eeprom_file #(.ADDR_BITS(8),.LITTLE_ENDIAN(1'b1)) trial_file (
+        .clk(clk),.cold_reset(cold_reset),.select_board(select_board),.enabled(dt7),
+        .held_in_reset(!loaded_q || reset_sys),.download(download),.upload(upload),.wr(wr),
+        .index(index),.address(address),.data(data),.ready(trial_ready),.loading(trial_loading),.wait_hps(dt7_wait),
+        .upload_data(trial_upload),.store_write(trial_write),.store_addr(trial_address),.store_data(trial_word),
+        .serial_busy(trial_busy),.inspect_read(trial_read),.inspect_addr(trial_inspect),.snapshot_done(),
+        .inspect_data(trial_readback)
+    );
+    logic pending_save, last_osd, last_save;
+    wire auto_save = status[69] && OSD_STATUS && !last_osd && pending_save;
+    assign dt7_upload = dt7 && !board_reset && !download && !upload &&
+                        (auto_save || (status[70] && !last_save));
+    always_ff @(posedge clk) begin
+        last_osd <= OSD_STATUS;
+        last_save <= status[70];
+        if (cold_reset || select_board || !dt7) pending_save <= 0;
+        else if (trial_changed) pending_save <= 1;
+        else if (upload && index==2 && !dt7_wait) pending_save <= 0;
+    end
     wire sound_rom_load = knuckle && download && index==16'd4;
     logic sound_rom_load_q, sound_rom_ready, sound_rom_error;
     logic [15:0] sound_rom_count;
@@ -192,6 +223,7 @@ module emu (
     // Give the V25 its own driver without delaying either reset edge.
     (* preserve, dont_merge *) logic sound_reset = 1'b1;
     wire next_board_reset = !loaded || reset_sys || (fixeight && (!eeprom_ready || eeprom_load)) ||
+                            (dt7 && (!trial_ready || trial_loading)) ||
                             (knuckle && (!sound_rom_ready || sound_rom_load));
     // Assert at once; release only as the free-running raster enters line 0, so every boot starts in phase,
     // and only after the program fetch unit's invalidation sweep.
@@ -206,9 +238,19 @@ module emu (
         else if (board_release) {board_reset,sound_reset} <= 2'b00;
     end
     wire eeprom_do, eeprom_cs, eeprom_sk, eeprom_di, text_fault;
+    wire fx_do, trial_do;
+    assign eeprom_do = dt7 ? trial_do : fx_do;
+    toaplan_93c46 #(.ADDR_BITS(8)) trial_settings (
+        .clk(clk),.cold_reset(cold_reset),.host_owns(trial_loading),.cs(eeprom_cs && dt7),.sk(eeprom_sk),.di(eeprom_di),
+        .serial_out(trial_do),.busy(trial_busy),.modified(trial_changed),.host_read(1'b0),.host_write(trial_write),
+        .host_addr(trial_address),.host_data(trial_word),.host_q(),
+        .inspect_read(trial_read),.inspect_addr(trial_inspect),.inspect_q(trial_readback),
+        .state_hold(1'b0),.capture_request(1'b0),.restore_valid(1'b0),.state_index('0),.restore_word('0),
+        .capture_valid(),.restore_ready(),.capture_word()
+    );
     toaplan_93c46 #(.STATE_SERVICE(STATE_SERVICE)) settings (
-        .clk(clk),.cold_reset(cold_reset),.host_owns(eeprom_load),.cs(eeprom_cs),.sk(eeprom_sk),.di(eeprom_di),
-        .serial_out(eeprom_do),.busy(eeprom_busy),.modified(eeprom_modified),.host_read(1'b0),.host_write(eeprom_write),
+        .clk(clk),.cold_reset(cold_reset),.host_owns(eeprom_load),.cs(eeprom_cs && fixeight),.sk(eeprom_sk),.di(eeprom_di),
+        .serial_out(fx_do),.busy(eeprom_busy),.modified(eeprom_modified),.host_read(1'b0),.host_write(eeprom_write),
         .host_addr(eeprom_addr),.host_data(eeprom_word),.host_q(),
         .inspect_read(eeprom_inspect),.inspect_addr(eeprom_inspect_addr),.inspect_q(eeprom_inspect_word),
         .state_hold(eep_state_hold),.capture_request(eep_state_capture),.restore_valid(eep_state_restore),
@@ -219,14 +261,15 @@ module emu (
     wire [1:0] screen_mode = status[5:4]==2'd3 ? 2'd0 : status[5:4];
     assign rotate = !direct_video && (knuckle ? screen_mode==2'd1 : screen_mode==2'd0);
     wire screen_flip = !direct_video && screen_mode==2'd2;
-    assign framebuffer = rotate || screen_flip;
+    assign framebuffer = rotate || screen_flip || pair_mode;
     logic [21:0] service_hold;
     always_ff @(posedge clk) begin
-        if (board_reset || !fixeight) service_hold <= '0;
+        if (board_reset || !(fixeight || dt7)) service_hold <= '0;
         else if (status[3]) service_hold <= '1;
         else if (service_hold!=0) service_hold <= service_hold-1'b1;
     end
     wire [7:0] player1, player2, player3, system_inputs;
+    wire [7:0] system_b;
     wire pause_button;
     logic pause_requested=1'b0, pause_prev=1'b0;
     wire board_paused;
@@ -239,11 +282,16 @@ module emu (
         .clk(clk),.rst(board_reset),.board_id(board_id),
         .service_test(service_hold!=0),.ps2_key(ps2_key),.joy({joy3,joy2,joy1}),
         .player1(player1),.player2(player2),.player3(player3),.system_inputs(system_inputs),
-        .pause_button(pause_button)
+        .system_b(system_b),.pause_button(pause_button)
     );
     // Program fetch: slot 0; every board reset starts a sweep as well as the memory's own resets.
     wire memory_inval, s0_rd, s0_dst, s0_busy;
-    wire [17:0] s0_addr, oki_addr;
+    wire [17:0] s0_addr, oki_addr, sub_addr, oki_b_addr;
+    wire sub_rd, sub_dst, sub_busy, oki_b_ok;
+    wire [7:0] oki_b_data;
+    wire [1:0][23:0] cabinet_rgb;
+    localparam logic [25:0] CHAR_BASE = toaplan_rom_pkg::CHAR_BASE;
+    wire font_wr = dt7 && preload_write && preload_addr[25:14]==CHAR_BASE[25:14];
     wire [15:0] s0_rdata;
     wire fetch_inval = memory_inval || (next_board_reset && !board_reset);
     wire [1:0][1:0] gfx_plane;
@@ -296,7 +344,7 @@ module emu (
         .walk_check_guards(score_guard),.walk_done(score_done),.walk_matched(score_matched),
         .walk_offset(score_file_offset),.walk_data(score_read_data),.capture(score_capture),.capture_data(score_capture_byte)
     );
-    assign upload_data = fixeight && address<27'd128 ? eeprom_upload_data : score_upload_data;
+    assign upload_data = dt7 ? trial_upload : fixeight && address<27'd128 ? eeprom_upload_data : score_upload_data;
     toaplan_score_walk score_walk (
         .clk(clk),.reset(board_reset || !score_layout_valid),.start(score_start),
         .restore(score_restore),.layout_valid(score_layout_valid),.check_guards(score_guard),
@@ -340,7 +388,9 @@ module emu (
         .work_req(work_req),.work_write(work_write),.work_addr(work_addr),.work_data(work_data),.work_lanes(work_lanes),
         .work_ready(work_ready),.work_done(work_done),.work_q(work_q),
         .cpu_work_written(cpu_work_written),.cpu_work_word(cpu_work_word),
-        .player1(board_player1),.player2(player2),.player3(player3),.system_inputs(board_system),
+        .player1(board_player1),.player2(player2),.player3(player3),.system_inputs(board_system),.system_b(system_b),
+        .seat(status[86]),.cabinet_rgb(cabinet_rgb),
+        .font_wr(font_wr),.font_addr(preload_addr[13:0]),.font_data(preload_data),
         .eeprom_do(eeprom_do),.eeprom_cs(eeprom_cs),.eeprom_sk(eeprom_sk),.eeprom_di(eeprom_di),.text_fault(text_fault),
         .sound_rom_addr(sound_rom_addr),.sound_rom_data(sound_rom_data),
         .dip_a(dips[7:0]),.dip_b(dips[15:8]),.region(dips[23:16]),.pixel_ce(pixel_ce),.de(),.hs(),.vs(),
@@ -348,6 +398,8 @@ module emu (
         .hblank(hblank),.vblank(vblank),.rgb(rgb),.mono(mono),
         .x(raster_x),.y(raster_y),
         .fetch_inval(fetch_inval),.fetch_busy(fetch_busy),
+        .sub_rd(sub_rd),.sub_addr(sub_addr),.sub_busy(sub_busy),.sub_dst(sub_dst),
+        .oki_b_addr(oki_b_addr),.oki_b_ok(oki_b_ok),.oki_b_data(oki_b_data),
         .s0_rd(s0_rd),.s0_addr(s0_addr),.s0_dst(s0_dst),.s0_busy(s0_busy),.s0_rdata(s0_rdata),
         .gfx_plane(gfx_plane),.gfx_request(gfx_req),.gfx_ready(gfx_ready),.gfx_addr(gfx_addr),.gfx_tag(gfx_tag),.gfx_response(gfx_rsp),
         .gfx_consume(gfx_pop),.gfx_data(gfx_data),.gfx_response_tag(gfx_rsp_tag),.oki_addr(oki_addr),.oki_data(oki_data),.oki_ok(oki_ok),
@@ -357,9 +409,11 @@ module emu (
 `endif
     );
     toaplan_sdram storage (
-        .clk(clk),.rst(cold_reset),.run(!board_reset),.refresh_sync(refresh_sync),.has_oki(toaplan_profiles::has_oki(board_id)),
+        .clk(clk),.rst(cold_reset),.run(!board_reset),.dt7(dt7),.refresh_sync(refresh_sync),.has_oki(toaplan_profiles::has_oki(board_id)),
         .preload(preload),.preload_write(preload_write),.preload_addr(preload_addr),.preload_data(preload_data),
         .initialized(initialized),.preload_busy(preload_busy),.fetch_inval(memory_inval),
+        .sub_rd(sub_rd),.sub_addr(sub_addr),.sub_busy(sub_busy),.sub_dst(sub_dst),
+        .oki_b_addr(oki_b_addr),.oki_b_ok(oki_b_ok),.oki_b_data(oki_b_data),
         .s0_rd(s0_rd),.s0_addr(s0_addr),.s0_dst(s0_dst),.s0_busy(s0_busy),.s0_rdata(s0_rdata),.gfx_plane(gfx_plane),.gfx_request(gfx_req),.gfx_ready(gfx_ready),
         .gfx_addr(gfx_addr),.gfx_tag(gfx_tag),.gfx_response(gfx_rsp),.gfx_consume(gfx_pop),.gfx_data(gfx_data),
         .gfx_response_tag(gfx_rsp_tag),.oki_addr(oki_addr),.oki_data(oki_data),.oki_ok(oki_ok),
@@ -413,9 +467,24 @@ module emu (
         .HDMI_FREEZE(1'b0),.freeze_sync(),
         .VGA_R(VGA_R),.VGA_G(VGA_G),.VGA_B(VGA_B),.VGA_VS(VGA_VS),.VGA_HS(VGA_HS),.VGA_DE(VGA_DE)
     );
-    assign VIDEO_ARX = rotate ? 13'd3 : 13'd4;
-    assign VIDEO_ARY = rotate ? 13'd4 : 13'd3;
+    assign VIDEO_ARX = pair_mode || rotate ? 13'd3 : 13'd4;
+    assign VIDEO_ARY = pair_mode ? 13'd2 : rotate ? 13'd4 : 13'd3;
 `ifdef MISTER_FB
+    logic paired;
+    always_ff @(posedge clk) begin
+        if (board_reset) paired <= 0;
+        else if (pixel_ce && raster_x==431 && raster_y==240)
+            paired <= dt7 && status[87] && !direct_video;
+    end
+    assign pair_mode = paired && !direct_video;
+    wire pair_ready, pair_write;
+    wire [28:0] pair_addr;
+    wire [63:0] pair_data;
+    wire [31:0] pair_base, stock_base;
+    wire [11:0] stock_width, stock_height;
+    wire [13:0] stock_stride;
+    wire [4:0] stock_format;
+    wire stock_en, stock_rotated;
     wire slot_request, slot_write, slot_ready, slot_response;
     wire [28:0] slot_addr, rotate_addr;
     wire [63:0] slot_data, slot_result, rotate_data;
@@ -435,9 +504,15 @@ module emu (
         .mem_request(slot_request),.mem_write(slot_write),.mem_addr(slot_addr),.mem_data(slot_data),
         .mem_ready(slot_ready),.mem_response(slot_response),.mem_result(slot_result)
     );
+    toaplan_dt7_pair paired_video (
+        .clk(clk),.reset(board_reset || !pair_mode),.pixel_ce(pixel_ce),.display_blank(FB_VBL),
+        .x(raster_x),.y(raster_y),.rgb(cabinet_rgb),.drained(rotate_drained),.drop(rotate_drop),
+        .enabled(pair_ready),.write(pair_write),.base(pair_base),.addr(pair_addr),.data(pair_data)
+    );
     toaplan_state_ddr shared_ddr (
-        .clk(clk),.reset(board_reset),.video_write(rotate_write),.video_addr(rotate_addr),
-        .video_data(rotate_data),.video_be(rotate_be),.video_overflow(state_video_overflow),.video_drop(rotate_drop),
+        .clk(clk),.reset(board_reset),.video_write(pair_mode ? pair_write : rotate_write),
+        .video_addr(pair_mode ? pair_addr : rotate_addr),
+        .video_data(pair_mode ? pair_data : rotate_data),.video_be(pair_mode ? 8'hff : rotate_be),.video_overflow(state_video_overflow),.video_drop(rotate_drop),
         .video_drained(rotate_drained),
         .slot_window(!framebuffer || hblank || vblank),.slot_request(slot_request),.slot_write(slot_write),
         .slot_addr(slot_addr),.slot_data(slot_data),.slot_ready(slot_ready),.slot_response(slot_response),.slot_result(slot_result),
@@ -446,19 +521,27 @@ module emu (
     );
     toaplan_state_rotated restored_bank (
         .clk(clk),.rst(board_reset),.restore_blank(state_blank),.video_vs(VGA_VS),
-        .video_write(rotate_write),.video_drained(rotate_drained),.video_drop(rotate_drop),
-        .writer_bank(rotate_addr[21:20]),.display_bank(FB_BASE[24:23]),.blank(rotate_blank)
+        .video_write(rotate_write && !pair_mode),.video_drained(rotate_drained),.video_drop(rotate_drop),
+        .writer_bank(rotate_addr[21:20]),.display_bank(stock_base[24:23]),.blank(rotate_blank)
     );
-    assign FB_FORCE_BLANK = board_reset || (framebuffer && rotate_blank);
+    assign FB_FORCE_BLANK = board_reset || (pair_mode ? !pair_ready : framebuffer && rotate_blank);
+    assign FB_EN = pair_mode || stock_en;
+    assign FB_FORMAT = pair_mode ? 5'b00110 : stock_format;
+    assign FB_WIDTH = pair_mode ? 12'd480 : stock_width;
+    assign FB_HEIGHT = pair_mode ? 12'd320 : stock_height;
+    assign FB_STRIDE = pair_mode ? 14'd1920 : stock_stride;
+    assign FB_BASE = pair_mode ? pair_base : stock_base;
+    assign video_rotated = pair_mode || stock_rotated;
     screen_rotate rotation (
         .CLK_VIDEO(clk),.CE_PIXEL(CE_PIXEL && !idle_video),.VGA_R(VGA_R),.VGA_G(VGA_G),.VGA_B(VGA_B),
-        .VGA_HS(VGA_HS),.VGA_VS(VGA_VS),.VGA_DE(VGA_DE),.rotate_ccw(1'b1),.no_rotate(!rotate),.flip(screen_flip),
-        .video_rotated(video_rotated),.FB_EN(FB_EN),.FB_FORMAT(FB_FORMAT),.FB_WIDTH(FB_WIDTH),.FB_HEIGHT(FB_HEIGHT),
-        .FB_BASE(FB_BASE),.FB_STRIDE(FB_STRIDE),.FB_VBL(FB_VBL),.FB_LL(FB_LL),.DDRAM_CLK(DDRAM_CLK),
+        .VGA_HS(VGA_HS),.VGA_VS(VGA_VS),.VGA_DE(VGA_DE),.rotate_ccw(!dt7),.no_rotate(!rotate || pair_mode),.flip(screen_flip && !pair_mode),
+        .video_rotated(stock_rotated),.FB_EN(stock_en),.FB_FORMAT(stock_format),.FB_WIDTH(stock_width),.FB_HEIGHT(stock_height),
+        .FB_BASE(stock_base),.FB_STRIDE(stock_stride),.FB_VBL(FB_VBL),.FB_LL(FB_LL),.DDRAM_CLK(DDRAM_CLK),
         .DDRAM_BUSY(1'b0),.DDRAM_BURSTCNT(DDRAM_BURSTCNT),.DDRAM_ADDR(rotate_addr),.DDRAM_DIN(rotate_data),
         .DDRAM_BE(rotate_be),.DDRAM_WE(rotate_write),.DDRAM_RD()
     );
 `else
+    assign pair_mode=1'b0;
     assign video_rotated=1'b0;
     assign {state_claim,state_pause,state_start,state_resume,state_blank,state_info_req,state_slot_update,
             state_video_overflow,state_info,state_slot,state_owns,state_capture,state_restore,state_index,state_data}='0;

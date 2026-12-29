@@ -2,7 +2,7 @@
 `default_nettype none
 package toaplan_profiles;
     typedef logic [2:0] board_t;
-    localparam board_t BATSUGUN=3'd0, GRIND_STORMER=3'd1, DOGYUUN=3'd2, FIXEIGHT=3'd3, KNUCKLE_BASH=3'd4;
+    localparam board_t BATSUGUN=3'd0, GRIND_STORMER=3'd1, DOGYUUN=3'd2, FIXEIGHT=3'd3, KNUCKLE_BASH=3'd4, DT7=3'd5;
     // Last pixel row of the 263-line GP9001 frame (y 0..262).
     localparam logic [8:0] RASTER_LAST_Y = 9'd262;
     // D2 includes the pin keepers in word 47 and reserves words 48 through 50.
@@ -10,11 +10,11 @@ package toaplan_profiles;
     localparam logic [5:0] SOUND_CPU_WORDS = 6'd51;
 
     function automatic logic supported(input board_t board);
-        return board==BATSUGUN || board==GRIND_STORMER || board==DOGYUUN || board==FIXEIGHT || board==KNUCKLE_BASH;
+        return board==BATSUGUN || board==GRIND_STORMER || board==DOGYUUN || board==FIXEIGHT || board==KNUCKLE_BASH || board==DT7;
     endfunction
 
     function automatic logic dual_gp(input board_t board);
-        return board==BATSUGUN || board==DOGYUUN;
+        return board==DT7 || board==BATSUGUN || board==DOGYUUN;
     endfunction
 
     function automatic logic has_oki(input board_t board);
@@ -54,13 +54,14 @@ package toaplan_profiles;
                 f.kb_io = 1;
                 f.oki_1mhz = 1;
             end
+            DT7: f.third_action = 1;
             default: ;
         endcase
         return f;
     endfunction
 
     function automatic logic [16:0] work_bytes(input board_t board);
-        return board==BATSUGUN ? 17'h10000 : 17'h04000;
+        return (board==BATSUGUN || board==DT7) ? 17'h10000 : 17'h04000;
     endfunction
 
     function automatic logic [15:0] shared_bytes(input board_t board);
@@ -73,11 +74,13 @@ package toaplan_profiles;
     endfunction
 
     function automatic logic [23:0] gp1_offset(input board_t board);
+        if (board==DT7) return 24'h500000;
         return board==DOGYUUN ? 24'h280000 : 24'h480000;
     endfunction
 
     function automatic logic [23:0] oki_offset(input board_t board);
         case (board)
+            DT7: return 24'h900000;
             FIXEIGHT: return 24'h480000;
             KNUCKLE_BASH: return 24'h880000;
             default: return 24'h680000;
@@ -85,6 +88,7 @@ package toaplan_profiles;
     endfunction
 
     function automatic logic [1:0] gp_rom_mask(input board_t board, input logic chip);
+        if (board==DT7) return 2'b01;
         if (!chip && board==KNUCKLE_BASH) return 2'b11;
         return {1'b0,chip ? board==DOGYUUN : board==BATSUGUN || board==FIXEIGHT};
     endfunction
@@ -107,10 +111,12 @@ package toaplan_profiles;
 
     // TP-023 raster-port word address: 0x800000 on FixEight, 0x700000 on the others.
     function automatic logic [23:1] raster_port(input board_t board);
+        if (board==DT7) return 23'h1c0000;
         return board==FIXEIGHT ? 23'h400000 : 23'h380000;
     endfunction
 
     function automatic logic gp_port(input board_t board, input logic [23:1] addr);
+        if (board==DT7) return addr[23:4]==20'h40000 || addr[23:4]==20'h48000;
         return addr[23:4]==20'h30000 || (board!=FIXEIGHT && addr[23:4]==20'h50000);
     endfunction
 
@@ -118,6 +124,7 @@ package toaplan_profiles;
     function automatic io_port_t io_port(input board_t board, input logic [23:0] addr);
         if (!supported(board)) return IO_OPEN_BUS;
         if (addr[23:1]==raster_port(board)) return IO_RASTER;
+        if (board==DT7) return IO_OPEN_BUS;
         if (board==FIXEIGHT) begin
             case (addr)
                 24'h200000: return IO_P1;
@@ -155,7 +162,12 @@ package toaplan_profiles;
     function automatic main_select_t main_select(input board_t board, input logic [23:0] addr, input logic low_lane);
         main_select_t s;
         s = '0;
-        if (supported(board)) begin
+        if (board==DT7) begin
+            s.work_ram = addr[23:16]==8'h10;
+            s.shared = low_lane && addr[23:16]==8'h61;
+            s.shared_addr = addr[15:1];
+            s.palette = addr[23:12]==12'h200 || addr[23:12]==12'h280;
+        end else if (supported(board)) begin
             s.work_ram = addr[23:16]==8'h10 && (board==BATSUGUN || addr[15:14]==0);
             s.shared = low_lane && (board==KNUCKLE_BASH ? addr[23:12]==12'h200 :
                                     addr[23:16]==(board==FIXEIGHT ? 8'h28 : 8'h21));

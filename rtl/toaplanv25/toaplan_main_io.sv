@@ -3,7 +3,7 @@
 module toaplan_main_io (
     input  wire logic clk, rst, peripheral_reset,
     input  var toaplan_profiles::board_t board_id,
-    input  wire logic accept, wr, low_lane,
+    input  wire logic accept, wr, low_lane, high_lane, bit15,
     input  wire logic [23:0] addr,
     input  wire logic [7:0] data,
     input  wire logic [7:0] player1, player2, player3, system_inputs,
@@ -36,7 +36,9 @@ module toaplan_main_io (
             coin_control <= 4'd0;
             sound_release <= 1'b0;
         end else if (restore) sound_release <= saved_release;
-        else if (accept && wr && low_lane) begin
+        else if (board_id==DT7) begin
+            if (accept && wr && high_lane && addr==24'h300000) sound_release <= bit15;
+        end else if (accept && wr && low_lane) begin
             if (port_sel==IO_COIN) coin_control <= data[3:0];
             if (|mask) sound_release <= |(data & mask);
         end

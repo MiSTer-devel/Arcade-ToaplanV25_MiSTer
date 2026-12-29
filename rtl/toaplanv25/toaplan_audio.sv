@@ -3,7 +3,7 @@
 module toaplan_audio #(parameter bit STATE_SERVICE=1'b0) (
     input  wire logic               clk, rst, pause_request,
     output logic               paused, pause_safe,
-    input  wire logic               has_oki, oki_dogyuun, oki_1mhz,
+    input  wire logic               has_oki, oki_dogyuun, oki_1mhz, oki_dt7,
     input  wire logic               ym_write, ym_a0, oki_write,
     input  wire logic [7:0]         data,
     output logic [7:0]         ym_status, oki_status,
@@ -84,7 +84,8 @@ module toaplan_audio #(parameter bit STATE_SERVICE=1'b0) (
     );
 
     logic [6:0] oki_phase;
-    wire [7:0] oki_sum = {1'b0,oki_phase}+(oki_1mhz ? 8'd1 : 8'd4);
+    wire [7:0] oki_period = oki_dt7 ? 8'd72 : 8'd81;
+    wire [7:0] oki_sum = {1'b0,oki_phase}+(oki_dt7 || oki_1mhz ? 8'd1 : 8'd4);
     logic [10:0] oki_dog_phase;
     wire [11:0] oki_dog_sum = {1'b0,oki_dog_phase}+12'd25;
     wire dog_tick = oki_dog_sum>=12'd1944; // 81 MHz * 25/1944 = 25 MHz / 24.
@@ -92,7 +93,7 @@ module toaplan_audio #(parameter bit STATE_SERVICE=1'b0) (
     // address independently, before J8's first enabled clock on resume.
     wire oki_frozen, resume_busy, load_fraction;
     wire [10:0] restored_fraction;
-    wire oki_tick = !paused && !resume_busy && has_oki && (oki_dogyuun ? dog_tick : oki_sum>=8'd81);
+    wire oki_tick = !paused && !resume_busy && has_oki && (oki_dogyuun ? dog_tick : oki_sum>=oki_period);
     wire oki_reset = rst || !has_oki;
     wire oki_ready = !oki_reset;
     always_ff @(posedge clk) begin
@@ -103,7 +104,7 @@ module toaplan_audio #(parameter bit STATE_SERVICE=1'b0) (
             oki_phase <= restored_fraction[6:0];
             oki_dog_phase <= restored_fraction;
         end else if (!paused && !resume_busy) begin
-            oki_phase <= oki_sum>=8'd81 ? 7'(oki_sum-8'd81) : oki_sum[6:0];
+            oki_phase <= oki_sum>=oki_period ? 7'(oki_sum-oki_period) : oki_sum[6:0];
             oki_dog_phase <= dog_tick ? 11'(oki_dog_sum-12'd1944) : oki_dog_sum[10:0];
         end
     end
@@ -120,7 +121,7 @@ module toaplan_audio #(parameter bit STATE_SERVICE=1'b0) (
         .INTERPOL(0),.SAMPLE(1),.RST_ALL(1),.PHRASE_END(2),
         .TRX_RESTART(1),.STATUS_SHEET(1),.TBL_ATOMIC(1)
     ) oki (
-        .rst(oki_reset),.clk(clk),.cen(oki_tick),.ss(oki_dogyuun || oki_1mhz),
+        .rst(oki_reset),.clk(clk),.cen(oki_tick),.ss(oki_dogyuun || oki_1mhz || oki_dt7),
         .wrn(!oki_cpu_write),.din(data),.dout(oki_raw),
         .rom_addr(oki_rom_addr),.rom_data(oki_rom_data),.rom_ok(oki_rom_ok),
         .sound(oki_pcm),.sample(probe_oki_sample),.late_start(),

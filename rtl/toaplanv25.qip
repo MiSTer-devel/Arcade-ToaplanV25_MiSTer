@@ -21,6 +21,9 @@ set_global_assignment -name SYSTEMVERILOG_FILE rtl/toaplanv25/toaplan_gp_fronten
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/toaplanv25/toaplan_state_gp.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/toaplanv25/t2_cpu_repay.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/toaplanv25/t2_prog_fetch.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/toaplanv25/toaplan_dt7_link.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/toaplanv25/toaplan_dt7_overlay.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/toaplanv25/toaplan_dt7_pair.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/toaplanv25/toaplan_main_bus.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/toaplanv25/toaplan_fx68k_state.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/toaplanv25/toaplan_work_ram.sv

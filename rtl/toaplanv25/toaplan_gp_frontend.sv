@@ -54,8 +54,8 @@ module toaplan_gp_frontend #(
     wire [1:0][15:0] gp_vram_q;
 
     assign gp_present = {dual_gp(board_id), supported(board_id)};
-    assign selected[0] = gp_present[0] && req_addr[23:4]==20'h30000 && req_addr[3:0]<4'he;
-    assign selected[1] = gp_present[1] && req_addr[23:4]==20'h50000 && req_addr[3:0]<4'he;
+    assign selected[0] = gp_present[0] && req_addr[23:4]==(board_id==toaplan_profiles::DT7 ? 20'h40000 : 20'h30000) && req_addr[3:0]<4'he;
+    assign selected[1] = gp_present[1] && req_addr[23:4]==(board_id==toaplan_profiles::DT7 ? 20'h48000 : 20'h50000) && req_addr[3:0]<4'he;
 
     // At most one CPU reply can be outstanding across both chips. Renderer
     // reads are independent. Route unmapped requests to a held fault reply.

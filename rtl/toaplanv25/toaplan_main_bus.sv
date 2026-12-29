@@ -2,6 +2,7 @@
 `default_nettype none
 // One outstanding transfer. Both responders must share the synchronous reset.
 module toaplan_main_bus #(
+    parameter bit SECONDARY = 1'b0,
     parameter bit STATE_SERVICE = 1'b0
 ) (
     input  wire logic        clk, rst, pause_request,
@@ -124,7 +125,7 @@ module toaplan_main_bus #(
     assign req_addr = held_addr;
     assign req_data = held_data;
     assign req_lanes = held_lanes;
-    wire cpu_gp = toaplan_profiles::gp_port(board_id,cpu_addr);
+    wire cpu_gp = !SECONDARY && toaplan_profiles::gp_port(board_id,cpu_addr);
     assign iack = !rst && !state_owns_bus && !as_n && fc==3'b111 && cpu_addr[23:4]==20'hfffff;
     wire cpu_v25 = toaplan_profiles::v25_side(board_id, cpu_addr, !lds_n);
     // A posted write can outlive its data strobes. Hold ownership until its descriptor drains.
@@ -134,7 +135,7 @@ module toaplan_main_bus #(
         else if (!cpu_active && state==IDLE) v25_hold_req <= 1'b0;
     end
     // Program-ROM reads go to the fetch unit, not to a responder.
-    wire cpu_rom = rw_n && cpu_addr[23:19]==5'd0;
+    wire cpu_rom = rw_n && (SECONDARY ? cpu_addr[23:20]==0 : cpu_addr[23:19]==0);
     // A ROM read's DTACK: at ROM_ACK_AT unless the fetch unit holds the cycle, then at its word.
     logic [1:0] rom_cnt;
     logic rom_ack;

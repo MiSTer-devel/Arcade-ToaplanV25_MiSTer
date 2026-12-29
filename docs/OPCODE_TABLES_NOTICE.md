@@ -2,6 +2,9 @@
 
 `rtl/toaplanv25/nitro.hex` and `rtl/toaplanv25/turbo.hex` contain bytes
 identified in [MAME 0.288's Toaplan V25 tables](https://github.com/mamedev/mame/blob/mame0288/src/mame/toaplan/toaplan_v25_tables.h).
+The DT7 profile uses the 256-byte `dt7_decryption_table` from the same
+driver header, stored in `rtl/toaplanv25/dt7.hex`.
+
 The source header identifies Quench, Yochizo, and David Haywood as
 copyright holders and uses BSD-3-Clause.
 

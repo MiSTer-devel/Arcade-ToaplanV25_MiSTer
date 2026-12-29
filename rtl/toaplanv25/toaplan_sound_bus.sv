@@ -10,6 +10,9 @@ module toaplan_sound_bus #(
     output logic        paused, pause_safe, frozen,
     input  var toaplan_profiles::board_t board_id,
     input  wire logic [7:0]  dip_a, dip_b, region,
+    input  wire logic        irq4,
+    input  wire logic [7:0]  cabinet_a, cabinet_b, ym_b_status, oki_b_status,
+    output logic        ym_b_write, oki_b_write,
     input  wire logic [7:0]  player1, player2, player3,
     input  wire logic        v25_hold_req, // Logical 68000 request, held through refresh
     output logic        v25_hldak,         // Current grant, before the U68 delay
@@ -88,10 +91,11 @@ module toaplan_sound_bus #(
         end
     end
 
-    logic [7:0] nitro [0:255], turbo [0:255];
+    logic [7:0] nitro [0:255], turbo [0:255], trial [0:255];
     initial begin
         $readmemh(NITRO_FILE,nitro);
         $readmemh(TURBO_FILE,turbo);
+        $readmemh("rtl/toaplanv25/dt7.hex",trial);
     end
     wire [7:0] opcode;
     features_t straps;
@@ -99,7 +103,9 @@ module toaplan_sound_bus #(
     always_ff @(posedge clk) if (rst) straps <= features(board_id);
     wire fixeight = straps.fx_io;
     wire knuckle = straps.kb_io;
-    wire [7:0] decoded = straps.plain_opcodes ? opcode : fixeight ? turbo[opcode] : nitro[opcode];
+    logic dt7;
+    always_ff @(posedge clk) if (rst) dt7 <= board_id==DT7;
+    wire [7:0] decoded = dt7 ? trial[opcode] : straps.plain_opcodes ? opcode : fixeight ? turbo[opcode] : nitro[opcode];
     wire [19:0] address;
     wire read_op, mreq_n, mstb_n, iostb_n, drive_data;
     wire control_oe;
@@ -127,13 +133,28 @@ module toaplan_sound_bus #(
         return {ram_hit,ym_hit,oki_hit};
     endfunction
 
+    // The daughterboard has two copies of the sound pair, 4 bytes apart.
+    function automatic logic [5:0] trial_map(input logic [19:0] a);
+        case (a[19:15])
+            5'h00,5'h01,5'h08,5'h0c,5'h0e,5'h1f: return 6'b100000;
+            default: ;
+        endcase
+        case (a)
+            20'h58000,20'h58001: return 6'b010000;
+            20'h58002: return 6'b001000;
+            20'h58004,20'h58005: return 6'b000100;
+            20'h58006: return 6'b000010;
+            20'h58008,20'h5800a: return 6'b000001;
+            default: return 0;
+        endcase
+    endfunction
     wire ram_sel, ym_sel, oki_sel;
     assign {ram_sel,ym_sel,oki_sel} = decode_address(knuckle,fixeight,straps.early_oki,address);
     // T1 presents the byte address before any external memory strobe.
     logic [2:0] decode_q, player_q;
-    logic rom_q, odd_q;
+    logic rom_q, odd_q, ym_b, oki_b, link_port;
     always_ff @(posedge clk) begin
-        decode_q <= {ram_sel,ym_sel,oki_sel};
+        {decode_q,ym_b,oki_b,link_port} <= dt7 ? trial_map(address) : {ram_sel,ym_sel,oki_sel,3'b000};
         {rom_q,odd_q} <= {knuckle && address[19],address[0]};
         player_q <= fixeight ? {address==20'h00004,address==20'h00002,address==20'h00000} : 3'd0;
     end
@@ -144,6 +165,8 @@ module toaplan_sound_bus #(
     assign shared_wdata = device_data;
     assign shared_valid = active && live_ram && (read_op || write_byte);
     assign shared_write = write_byte;
+    assign ym_b_write = ym_b && write_byte;
+    assign oki_b_write = oki_b && write_byte;
     assign ym_write = write_byte && live_ym;
     assign ym_data_port = address[0];
     assign oki_write = write_byte && live_oki;
@@ -153,15 +176,19 @@ module toaplan_sound_bus #(
         else if (rom_q) read_data = sound_rom_data;
         else if (live_ym && odd_q) read_data = ym_status;
         else if (live_oki) read_data = oki_status;
+        else if (ym_b && odd_q) read_data = ym_b_status;
+        else if (oki_b) read_data = oki_b_status;
+        else if (link_port) read_data = 8'd0;
         else if (player_q[0]) read_data = player1;
         else if (player_q[1]) read_data = player2;
         else if (player_q[2]) read_data = player3;
         else read_data = 8'hff;
     end
     wire [7:0] port0, port0_oe;
-    assign eeprom_cs = running && fixeight && port0_oe[4] && port0[4];
-    assign eeprom_sk = port0_oe[5] && port0[5];
-    assign eeprom_di = port0_oe[6] && port0[6];
+    wire [7:0] port1, port1_oe;
+    wire [7:0] serial_port = dt7 ? (port1 & port1_oe) : (port0 & port0_oe);
+    assign {eeprom_di,eeprom_sk} = serial_port[6:5];
+    assign eeprom_cs = running && (fixeight || dt7) && serial_port[4];
 
     wire [7:0] port2, port2_oe;
     // The K firmware selects both HOLD pins in PMC2. YIELD and RECLAIM
@@ -177,13 +204,31 @@ module toaplan_sound_bus #(
         if (!running || control_oe) yield_for_refresh <= 1'b0;
         else if (grant_q && !v25_hldak && v25_hold_req) yield_for_refresh <= 1'b1;
     end
+    // Active-low parallel inputs. Each chain echoes the other cabinet's start.
+    logic [1:0][31:0] chain;
+    logic [3:2] strobes;
+    always_ff @(posedge clk) begin
+        strobes <= port2[3:2];
+        if (!running || !dt7) begin
+            chain <= '1;
+            strobes <= '0;
+        end else if (port2[2] && !strobes[2]) begin
+            chain[0] <= ~{15'd0,player2[7],cabinet_a,player1};
+            chain[1] <= ~{15'd0,player1[7],cabinet_b,player2};
+        end else if (port2[3] && !strobes[3]) begin
+            for (int p=0; p<2; p++) chain[p] <= {1'b1,chain[p][31:1]};
+        end
+    end
+    // Fixed digital controls give zero on the four comparator channels.
+    wire [7:0] comparator = {4'd0,{4{port0==0}}};
     nuv35_chip u_v25 (
         .clk_i(clk), .rst_ni(running), .osc_tick_i(osc_tick),
         .rxd_i(2'b11), .cts_ni(2'b11), .txd_o(), .txd_oe_o(), .cts0_o(), .cts0_oe_o(),
-        .port0_i(fixeight ? {eeprom_do,7'd0} : straps.swap_dips ? ~dip_a : ~dip_b),
-        .port1_i(~region), .port2_i({hold_pin, 7'h7f}),
-        .portt_i(straps.swap_dips ? ~dip_b : ~dip_a),
-        .port0_o(port0), .port0_oe_o(port0_oe), .port1_o(), .port1_oe_o(), .port2_o(port2), .port2_oe_o(port2_oe),
+        .port0_i(dt7 ? 8'hff : fixeight ? {eeprom_do,7'd0} : straps.swap_dips ? ~dip_a : ~dip_b),
+        .port1_i(dt7 ? {eeprom_do,3'b000,2'b11,!irq4,1'b1} : ~region),
+        .port2_i(dt7 ? {1'b0,port2[6:2],chain[1][0],chain[0][0]} : {hold_pin, 7'h7f}),
+        .portt_i(dt7 ? comparator : straps.swap_dips ? ~dip_b : ~dip_a),
+        .port0_o(port0), .port0_oe_o(port0_oe), .port1_o(port1), .port1_oe_o(port1_oe), .port2_o(port2), .port2_oe_o(port2_oe),
         .opcode_decoded_i(decoded), .opcode_raw_o(opcode), .opcode_fetch_o(),
         .bus_addr_o(address), .bus_data_o(device_data), .bus_data_i(read_data), .ready_i(1'b1),
         .bus_data_oe_o(drive_data), .bus_read_o(read_op), .bus_mreq_no(mreq_n), .bus_mstb_no(mstb_n),

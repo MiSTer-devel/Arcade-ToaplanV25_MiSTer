@@ -27,3 +27,4 @@ set_global_assignment -name SYSTEMVERILOG_FILE rtl/toaplanv25/toaplan_eeprom_fil
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/toaplanv25/toaplan_sound_rom.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/toaplanv25/toaplan_sound_bus.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/toaplanv25/toaplan_board.sv
+set_global_assignment -name MISC_FILE rtl/toaplanv25/dt7.hex

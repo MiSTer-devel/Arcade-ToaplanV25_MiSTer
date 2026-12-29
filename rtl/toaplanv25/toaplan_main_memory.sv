@@ -24,6 +24,8 @@ module toaplan_main_memory (
     input  wire logic        palette_read,
     input  wire logic [10:0] palette_addr,
     output logic [15:0] palette_word,
+    input wire logic [10:0] seat_b_addr,
+    output logic [15:0] seat_b_word,
 
     output logic        text_access,
     input  wire logic [15:0] text_word,
@@ -111,12 +113,16 @@ module toaplan_main_memory (
         state_done <= state_access;
         if (state_access) state_reply <= state_bank;
     end
+    wire [15:0] color_b;
+    wire second = board_id==DT7 && req_addr[19];
+    logic second_reply;
+    always_ff @(posedge clk) if (accept) second_reply <= second;
     assign rsp_valid = !rst && reply!=IDLE;
     always_comb begin
         case (reply)
             WORK: rsp_data = work_q;
             SHARED: rsp_data = {8'hff,shared_q};
-            PALETTE: rsp_data = color_q;
+            PALETTE: rsp_data = second_reply ? color_b : color_q;
             TEXT: rsp_data = text_word;
             default: rsp_data = io_q;
         endcase
@@ -135,7 +141,7 @@ module toaplan_main_memory (
 
     toaplan_main_io ports (
         .clk(clk),.rst(rst),.peripheral_reset(peripheral_reset),.board_id(board_id),
-        .accept(accept),.wr(req_write),.low_lane(req_lanes[0]),.addr(req_addr),.data(req_data[7:0]),
+        .accept(accept),.wr(req_write),.low_lane(req_lanes[0]),.high_lane(req_lanes[1]),.bit15(req_data[15]),.addr(req_addr),.data(req_data[7:0]),
         .player1(player1),.player2(player2),.player3(player3),.system_inputs(system_inputs),.raster_word(raster_word),
         .restore(state_control && state_write),.saved_release(state_data[0]),
         .q(io_q),.coin_control(coin_control),.sound_release(sound_release)
@@ -167,8 +173,13 @@ module toaplan_main_memory (
         .sound_en(sound_valid && sound_ready),.sound_write(sound_write),
         .sound_addr(sound_addr),.sound_wdata(sound_wdata),.sound_rdata(sound_rdata)
     );
+    toaplan_palette_ram seat_b (
+        .clk(clk),.en(palette_en && second),.wr(req_write),
+        .addr(req_addr[11:1]),.data(req_data),.lanes(req_lanes),.q(color_b),
+        .pixel_read(!rst && palette_read && board_id==DT7),.pixel_addr(seat_b_addr),.pixel_q(seat_b_word)
+    );
     toaplan_palette_ram colors (
-        .clk(clk),.en(palette_en || state_palette),.wr(palette_port_write),
+        .clk(clk),.en((palette_en && !second) || state_palette),.wr(palette_port_write),
         .addr(palette_port_addr),.data(palette_port_data),.lanes(palette_port_lanes),.q(color_q),
         .pixel_read(!rst && palette_read),.pixel_addr(palette_addr),.pixel_q(palette_word)
     );
