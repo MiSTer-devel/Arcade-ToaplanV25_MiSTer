@@ -296,7 +296,10 @@ module toaplan_board #(
     wire main_sweep, road_sweep;
     wire [14:0] scan_addr;
     wire [15:0] scan_q;
-    wire scan_en;
+    wire scan_en, cabinet_en;
+    wire [14:0] cabinet_addr;
+    wire [15:0] cabinet_data;
+    wire [1:0] cabinet_lanes;
     assign fetch_busy = main_sweep || (dt7 && road_sweep);
     toaplan_dt7_link cabinet (
         .clk(clk),.rst(rst),.sub_reset(road_reset),.pause_request(hold_request),.sync_hold(sync_hold),
@@ -304,7 +307,7 @@ module toaplan_board #(
         .rd(sub_rd),.rom_addr(sub_addr),.dst(sub_dst),.busy(sub_busy),.rom_bus(s0_rdata),
         .valid(mem_req && link),.wr(req_write),.addr(req_addr),.data(req_data),.lanes(req_lanes),
         .ready(link_ready),.response(link_rsp),.pop(mem_pop && link),.reply(link_q),
-        .video_en(scan_en),.video_addr(scan_addr),.video_q(scan_q)
+        .ram_en(cabinet_en),.ram_addr(cabinet_addr),.ram_data(cabinet_data),.ram_lanes(cabinet_lanes)
     );
     t2_prog_fetch fetch (
         .clk(clk),.rst(rst),.inval(fetch_inval),.busy(main_sweep),.addr_valid(cpu_addr_valid),.eab(cpu_eab),
@@ -359,6 +362,9 @@ module toaplan_board #(
     toaplan_text #(.STATE_SERVICE(BOARD_STATE_SERVICE)) text_layer (
         .clk(clk),.rst(rst || !fixeight),.pixel_ce(pixel_ce),.x(x),.y(y),
         .cpu_access(text_access),.cpu_write(req_write),.cpu_addr(req_addr),.cpu_data(req_data),.cpu_lanes(req_lanes),
+        .cabinet_mode(dt7),.cabinet_en(cabinet_en),.cabinet_addr(cabinet_addr),
+        .cabinet_data(cabinet_data),.cabinet_lanes(cabinet_lanes),.cabinet_q(link_q),
+        .scan_en(scan_en),.scan_addr(scan_addr),.scan_q(scan_q),
         .cpu_word(text_word),.pixel(text_pixel),.fault(text_fault),
         .state_owns(owns_state && fixeight),.capture_request(owner[3] && stream_capture),
         .restore_valid(owner[3] && stream_restore),.state_index(owner_index),.restore_word(stream_data),

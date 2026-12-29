@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 `default_nettype none
 // Both 68000s hold their address until the registered reply is accepted.
-// One RAM port arbitrates the two processors. Scanout owns the other port.
+// This arbiter serializes CPU transactions on one port of the cabinet RAM.
 module toaplan_dt7_link (
     input wire logic clk, rst, sub_reset, pause_request, sync_hold, irq4,
     output logic safe, paused,
@@ -15,11 +15,13 @@ module toaplan_dt7_link (
     input wire logic [15:0] data,
     input wire logic [1:0] lanes,
     output logic ready, response,
-    output logic [15:0] reply,
+    input wire logic [15:0] reply,
 
-    input wire logic video_en,
-    input wire logic [14:0] video_addr,
-    output logic [15:0] video_q
+    // Synchronous port on the cabinet's 64 KiB RAM.
+    output wire ram_en,
+    output wire [14:0] ram_addr,
+    output wire [15:0] ram_data,
+    output wire [1:0] ram_lanes
 );
     wire sub_req, sub_wr, sub_pop, sub_ready, addr_valid, bus_write;
     logic sub_response;
@@ -73,13 +75,9 @@ module toaplan_dt7_link (
         if (sub_reset || sub_pop) sub_response <= 0;
         else if (take_sub) sub_response <= 1;
     end
-    toaplan_work_ram link_ram (
-        .clk(clk),.rst(rst),.cpu_en(take_main || (take_sub && sub_addr[23:16]==8'h50)),
-        .cpu_write(take_sub ? sub_wr : wr),.cpu_addr(take_sub ? sub_addr[15:1] : addr[15:1]),
-        .cpu_data(take_sub ? sub_data : data),.cpu_lanes(take_sub ? sub_lanes : lanes),.cpu_q(reply),
-        .service_req(video_en),.service_addr(video_addr),.service_q(video_q),
-        .service_write(1'b0),.service_owns(1'b0),.service_data('0),.service_lanes('0),
-        .service_ready(),.service_done()
-    );
+    assign ram_en = take_main || (take_sub && sub_addr[23:16]==8'h50);
+    assign ram_addr = take_sub ? sub_addr[15:1] : addr[15:1];
+    assign ram_data = take_sub ? sub_data : data;
+    assign ram_lanes = take_sub ? (sub_wr ? sub_lanes : 2'b00) : (wr ? lanes : 2'b00);
 endmodule
 `default_nettype wire
