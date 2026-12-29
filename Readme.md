@@ -35,9 +35,21 @@ Regional presets, including **Car Fighting (Korea, Taito license)**, are in `_al
 Each MRA supplies a 512-byte EEPROM preset and keeps a separate NVRAM file.
 
 The MRAs apply the prototype coinage fix documented in MAME's `dt7.cpp` at load time.
-The USA presets start with Discount Coin off. Press **5** for the left cabinet
-or **7** for the right, then **1** or **2** to start. **9** and **0** add service
-credits to the left and right cabinets respectively.
+New USA EEPROMs start with Discount Coin off.
+
+MiSTer assigns controller 1 to the left seat and controller 2 to the right seat.
+Map **Coin** and **Start** on each pad. Selecting a different monitor changes
+the displayed seat and audio. Both players keep their original controls.
+
+| Input | Seat 1 (left) | Seat 2 (right) |
+| --- | --- | --- |
+| Coin | P1 Select or **5** | P2 Select or **7** |
+| Start | P1 Start or **1** | P2 Start or **2** |
+| Service credit | **9** | **0** |
+| Up / Down / Left / Right | Arrow keys | R / F / D / G |
+| Accelerator / Brake / Weapon | Ctrl / Alt / Space | A / S / Q |
+
+The arcade coin slots are numbered in pairs. **6** feeds the left cabinet’s second slot.
 
 Under **Video Settings**, **DT7 Monitor** selects the single-screen picture and audio. Set **DT7 HDMI** to **Both Monitors** to display both cabinets side by side at 480×320. Direct Video follows the selected monitor.
 

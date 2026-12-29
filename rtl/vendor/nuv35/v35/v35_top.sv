@@ -49,7 +49,7 @@ module v35_top
     output reg         refrq_n,         // /REFRQ, refresh request, active low
     output wire        intak_n,         // /INTAK (P13 while PMC1 bit 3 selects it; 1 otherwise)
     // Ports P0-P2. Where an output enable is 0 the output bit holds the level last driven and the
-    // pin is the board's. P10-P12, P20, P23 and P27 are never driven.
+    // pin is the board's. P10-P12, P20 and P27 are never driven.
     input  wire [7:0]  p0_in,           // P0 pin levels; a bit in input mode reads its pin
     input  wire [7:0]  p1_in,           // P1 pin levels (P10-P12 read NMI, /INTP0-1; P17 its pin, not `ready`)
     input  wire [7:0]  p2_in,           // P2 pin levels (P27 its pin, not `hldrq`)
