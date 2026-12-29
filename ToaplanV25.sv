@@ -534,7 +534,7 @@ module emu (
     assign video_rotated = pair_mode || stock_rotated;
     screen_rotate rotation (
         .CLK_VIDEO(clk),.CE_PIXEL(CE_PIXEL && !idle_video),.VGA_R(VGA_R),.VGA_G(VGA_G),.VGA_B(VGA_B),
-        .VGA_HS(VGA_HS),.VGA_VS(VGA_VS),.VGA_DE(VGA_DE),.rotate_ccw(!dt7),.no_rotate(!rotate || pair_mode),.flip(screen_flip && !pair_mode),
+        .VGA_HS(VGA_HS),.VGA_VS(VGA_VS),.VGA_DE(VGA_DE),.rotate_ccw(1'b1),.no_rotate(!rotate || pair_mode),.flip(screen_flip && !pair_mode),
         .video_rotated(stock_rotated),.FB_EN(stock_en),.FB_FORMAT(stock_format),.FB_WIDTH(stock_width),.FB_HEIGHT(stock_height),
         .FB_BASE(stock_base),.FB_STRIDE(stock_stride),.FB_VBL(FB_VBL),.FB_LL(FB_LL),.DDRAM_CLK(DDRAM_CLK),
         .DDRAM_BUSY(1'b0),.DDRAM_BURSTCNT(DDRAM_BURSTCNT),.DDRAM_ADDR(rotate_addr),.DDRAM_DIN(rotate_data),

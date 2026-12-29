@@ -28,7 +28,7 @@ module toaplan_dt7_pair (
     logic [1:0] send;
     logic [1:0][63:0] packed_pixels;
     logic [16:0] line_word;
-    wire [8:0] row = column;
+    wire [8:0] row = 9'd319 - column;
     wire visible = column<320 && line<240;
     function automatic logic [31:0] pixel(input logic [23:0] c);
         return {8'd0,c[7:0],c[15:8],c[23:16]};
@@ -45,9 +45,9 @@ module toaplan_dt7_pair (
         end
         if (dot && visible && !line[0]) previous[column] <= rgb;
         if (dot && visible && line[0]) begin
-            line_word <= {row,8'd0}-{4'd0,row,4'd0}+(17'd119-{9'd0,line[8:1]});
+            line_word <= {row,8'd0}-{4'd0,row,4'd0}+{9'd0,line[8:1]};
             for (int p=0; p<2; p++)
-                packed_pixels[p] <= {pixel(even[p]),pixel(rgb[p])};
+                packed_pixels[p] <= {pixel(rgb[p]),pixel(even[p])};
         end
         blank_q <= display_blank;
         if (reset) begin
