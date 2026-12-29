@@ -61,9 +61,8 @@ module toaplan_dt7_overlay (
             default: address = 15'h4800 + {3'd0,scan_y[8:3],u[8:3]};
         endcase
     end
-    generate for (genvar p=0; p<2; p++) begin : cabinets
-        assign color[p] = overlay[p][3:0]==0 ? background[p] : {2'b11,overlay[p]};
-    end endgenerate
+    assign color[0] = overlay[0][3:0]==0 ? background[0] : {2'b11,overlay[0]};
+    assign color[1] = overlay[1][3:0]==0 ? background[1] : {2'b11,overlay[1]};
 
     always_ff @(posedge clk) begin
         if (reset || pixel_ce) cycle <= 0;
