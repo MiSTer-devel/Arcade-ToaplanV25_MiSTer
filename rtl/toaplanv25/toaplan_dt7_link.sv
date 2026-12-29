@@ -28,9 +28,11 @@ module toaplan_dt7_link (
     wire [1:0] sub_lanes;
     wire [23:1] eab;
     wire hit, stall;
+    // Quartus 17 treats a package constant in a port expression as an implicit net.
+    localparam toaplan_profiles::board_t ROAD_BOARD = toaplan_profiles::DT7;
     toaplan_main_bus #(.SECONDARY(1'b1)) road (
         .clk(clk),.rst(sub_reset),.pause_request(pause_request),.paused(paused),
-        .sync_hold(sync_hold),.pause_safe(safe),.board_id(toaplan_profiles::DT7),
+        .sync_hold(sync_hold),.pause_safe(safe),.board_id(ROAD_BOARD),
         .ipl_n({!irq4,2'b11}),.iack(),.peripheral_reset(),
         .req_write(sub_wr),.req_addr(sub_addr),.req_data(sub_data),.req_lanes(sub_lanes),
         .gp_req_valid(),.gp_req_ready(1'b0),.gp_rsp_valid(1'b0),.gp_rsp_ready(),.gp_rsp_data('0),
