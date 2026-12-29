@@ -30,11 +30,14 @@ _If you have a board for one of the games in this core, and want to help improve
 
 ### Dynamic Trial 7 (DT7)
 
-Build the prototype from source and load **Car Fighting (Korea, Taito license)** with `dt7.zip`.
+Build the prototype from source and load **Dynamic Trial 7 (USA, Taito license)** with `dt7.zip`.
+Regional presets, including **Car Fighting (Korea, Taito license)**, are in `_alternatives/_Dynamic Trial 7`.
 Each MRA supplies a 512-byte EEPROM preset and keeps a separate NVRAM file.
-The USA presets enable Discount Coin (two coins per credit). Other regions
-have a coinage bug in the prototype. Use **Service Credit** or press **9**
-for the first cabinet and **0** for the second.
+
+The MRAs apply the prototype coinage fix documented in MAME's `dt7.cpp` at load time.
+The USA presets start with Discount Coin off. Press **5** for the left cabinet
+or **7** for the right, then **1** or **2** to start. **9** and **0** add service
+credits to the left and right cabinets respectively.
 
 Under **Video Settings**, **DT7 Monitor** selects the single-screen picture and audio. Set **DT7 HDMI** to **Both Monitors** to display both cabinets side by side at 480×320. Direct Video follows the selected monitor.
 

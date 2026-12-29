@@ -37,5 +37,9 @@
         <part name="4d.90" crc="280f97af"/>
         <part name="7adpcm.37" crc="aefce555"/>
         <part name="7text.115" crc="7fb47a44"/>
+        <!-- DT7 prototype coinage fix from MAME dt7.cpp, in main.11 byte order.
+             Move the rate lookups forward by 0x100 and match the Europe selector. -->
+        <patch offset="0x2abdc">10 01</patch>
+        <patch offset="0x2b11c">00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 10 01 10 01 00 01 00 01 00 01 00 01 00 01 00 01</patch>
     </rom>
 </misterromdescription>

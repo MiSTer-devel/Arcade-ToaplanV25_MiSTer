@@ -12,7 +12,7 @@
     <buttons names="Button 1,Button 2,Button 3,Start,Coin,Pause,Service Credit" default="A,B,X,Start,Select,R,L" count="3"/>
     <rom index="1"><part>05</part></rom>
     <rom index="3">
-        <part>00 20 0a</part>
+        <part>00 00 0a</part>
         <part repeat="0x1fd">00</part>
     </rom>
     <nvram index="2" size="512"/>
@@ -37,5 +37,9 @@
         <part name="4d.90" crc="280f97af"/>
         <part name="7adpcm.37" crc="aefce555"/>
         <part name="7text.115" crc="7fb47a44"/>
+        <!-- DT7 prototype coinage fix from MAME dt7.cpp, in main.11 byte order.
+             Move the rate lookups forward by 0x100 and match the Europe selector. -->
+        <patch offset="0x2abdc">10 01</patch>
+        <patch offset="0x2b11c">00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 10 01 10 01 00 01 00 01 00 01 00 01 00 01 00 01</patch>
     </rom>
 </misterromdescription>
