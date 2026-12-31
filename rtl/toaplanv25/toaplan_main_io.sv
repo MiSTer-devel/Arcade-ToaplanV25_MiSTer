@@ -32,7 +32,9 @@ module toaplan_main_io (
     end
 
     always_ff @(posedge clk) begin
-        if (rst || peripheral_reset) begin
+        // On DT7, RESET restarts the second 68000 on service exit. The V25
+        // must keep scanning controls and supplying the region from EEPROM.
+        if (rst || (peripheral_reset && board_id!=DT7)) begin
             coin_control <= 4'd0;
             sound_release <= 1'b0;
         end else if (restore) sound_release <= saved_release;
