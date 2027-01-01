@@ -22,8 +22,11 @@ module toaplan_dt7_overlay (
     logic [4:0] pen_bank;
     wire [15:0] row;
     logic [1:0][8:0] overlay;
-    wire right = cycle>=5;
-    wire [3:0] phase = right ? cycle-4'd5 : cycle;
+    // Start the right RAM fetch as the left glyph ROM read begins.
+    // The last pen must latch by cycle 9 for the palette read at 10
+    // and RGB capture at pixel_ce (cycle 11).
+    wire right = cycle[2];
+    wire [1:0] phase = cycle[1:0];
     wire [8:0] skew = right ? 9'd4 : 9'd0;
     wire [8:0] u = forward[right] ? x + word_q[8:0] - (9'h1e0+skew) :
                                      9'd319 - x + word_q[8:0] - (9'h15f-skew);
@@ -31,9 +34,9 @@ module toaplan_dt7_overlay (
     wire [15:0] row_be = {row[7:0],row[15:8]};
     wire [3:0] nibble = row_be[15-{fine_x[1:0],2'b00}-:4];
     // Downloads own the address port while the board is reset. A
-    // synchronous read at cycles 4 and 9 feeds the next cycle's pen.
+    // synchronous read at cycles 4 and 8 feeds the next cycle's pen.
     wire [13:0] glyph_address = load ? offset : {word_q[9:0],scan_y[2:0],fine_x[2]};
-    wire glyph_read = visible && (cycle==4 || cycle==9);
+    wire glyph_read = visible && (cycle==4 || cycle==8);
 `ifdef TOAPLAN_M10K
     altsyncram #(
         .intended_device_family("Cyclone V"),.ram_block_type("M10K"),.operation_mode("SINGLE_PORT"),
@@ -53,7 +56,7 @@ module toaplan_dt7_overlay (
 `endif
 
     always_comb begin
-        request = !reset && visible && phase<4;
+        request = !reset && visible && cycle<8;
         case (phase)
             0: address = {4'hf,8'd0,right,2'b00};
             1: address = base;
@@ -69,12 +72,15 @@ module toaplan_dt7_overlay (
         else cycle <= cycle+1'b1;
         if (reset) overlay <= '0;
         else if (visible) case (cycle)
-            1,6: forward[right] <= word_q[15];
-            2,7: scan_y <= word_q[8:0] - 9'h100;
-            3,8: fine_x <= u[2:0];
-            4,9: pen_bank <= word_q[15:11];
-            5: overlay[0] <= {pen_bank,nibble};
-            10: overlay[1] <= {pen_bank,nibble};
+            1: forward[0] <= word_q[15];
+            2,6: scan_y <= word_q[8:0] - 9'h100;
+            3,7: fine_x <= u[2:0];
+            4,8: pen_bank <= word_q[15:11];
+            5: begin
+                overlay[0] <= {pen_bank,nibble};
+                forward[1] <= word_q[15];
+            end
+            9: overlay[1] <= {pen_bank,nibble};
             default: ;
         endcase
     end
