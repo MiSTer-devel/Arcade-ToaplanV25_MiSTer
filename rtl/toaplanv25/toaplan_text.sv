@@ -11,6 +11,11 @@ module toaplan_text #(
     input  wire logic [15:0] cpu_data,
     input  wire logic [1:0]  cpu_lanes,
     output logic [15:0] cpu_word,
+    input  wire logic        cabinet_mode, cabinet_en, scan_en,
+    input  wire logic [14:0] cabinet_addr, scan_addr,
+    input  wire logic [15:0] cabinet_data,
+    input  wire logic [1:0]  cabinet_lanes,
+    output logic [15:0] cabinet_q, scan_q,
     output logic [10:0] pixel,
     output logic        fault,
     input  wire logic        state_owns, capture_request, restore_valid,
@@ -83,18 +88,31 @@ module toaplan_text #(
     wire [12:0] glyph_addr = {gly_code,gly_row};
     // Each glyph row uses the low byte of four 68K words.
     wire [3:0][15:0] glyph_cpu_q, glyph_video;
-    logic [1:0] glyph_select;
-    always_ff @(posedge clk) if (bank_access[3]) glyph_select <= port_addr[2:1];
+    // The four 16 KiB character banks on FixEight double as DT7's
+    // 0x500000-0x50ffff window. Board selection is fixed during play.
+    // Both clients use a byte-enabled CPU port and a read-only scan port.
+    wire [14:0] word_addr = cabinet_mode ? cabinet_addr : port_addr[15:1];
+    wire [15:0] word_data = cabinet_mode ? cabinet_data : port_data;
+    wire [1:0] word_lanes = cabinet_mode ? cabinet_lanes : lanes;
+    logic [1:0] glyph_select, scan_bank;
+    always_ff @(posedge clk) begin
+        if (cabinet_mode ? cabinet_en : bank_access[3]) glyph_select <= word_addr[1:0];
+        if (scan_en) scan_bank <= scan_addr[1:0];
+    end
     assign cpu_q[3] = glyph_cpu_q[glyph_select];
+    assign cabinet_q = cpu_q[3];
+    assign scan_q = glyph_video[scan_bank];
     genvar i;
     generate for (i=0; i<4; i=i+1) begin : glyph_lane
         localparam logic [1:0] WORD_INDEX=2'(i);
-        wire enable = (cpu_bank[3] && cpu_addr[2:1]==WORD_INDEX) ||
-                      (state_bank[3] && state_addr[2:1]==WORD_INDEX);
+        wire fx_en = (cpu_bank[3] && cpu_addr[2:1]==WORD_INDEX) ||
+                     (state_bank[3] && state_addr[2:1]==WORD_INDEX);
+        wire enable = cabinet_mode ? cabinet_en && cabinet_addr[1:0]==WORD_INDEX : fx_en;
+        wire scan = cabinet_mode ? scan_en && scan_addr[1:0]==WORD_INDEX : gly_req;
         toaplan_text_ram #(.AW(13)) bank (
-            .clk(clk),.cpu_en(enable),.cpu_addr(port_addr[15:3]),
-            .cpu_data(port_data),.cpu_lanes(lanes),.cpu_q(glyph_cpu_q[i]),
-            .video_en(gly_req),.video_addr(glyph_addr),.video_q(glyph_video[i])
+            .clk(clk),.cpu_en(enable),.cpu_addr(word_addr[14:2]),
+            .cpu_data(word_data),.cpu_lanes(word_lanes),.cpu_q(glyph_cpu_q[i]),
+            .video_en(scan),.video_addr(cabinet_mode ? scan_addr[14:2] : glyph_addr),.video_q(glyph_video[i])
         );
         assign glyph_word[31-i*8-:8] = glyph_video[i][7:0];
     end endgenerate

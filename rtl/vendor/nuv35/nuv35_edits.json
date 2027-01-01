@@ -53,13 +53,14 @@
     },
     "v35/v35_top.sv": {
       "upstream_sha256": "85f9c9cfbd1014c751ed3d3f4d83c356c89653221436e4ab70423ad470c59c83",
-      "sha256": "10430f0338bcb944e135757a74a4b219d92c3cffeaeb30b26f2061a0b8913f29",
+      "sha256": "c6841baf19fef20aa711ab877933ae392e951656114216a09000999f46315557",
       "changes": [
         "Expose the existing state shifter freeze to synchronize board oscillator and EEPROM resume",
         "new ports",
         "Port T to the SFR page",
         "plain address from the bus unit",
-        "Qualify non-contiguous branch and call restarts by opcode ownership, segment and offset."
+        "Qualify non-contiguous branch and call restarts by opcode ownership, segment and offset.",
+        "Document the P23 GPIO output used by DT7."
       ]
     },
     "v35/v35_udecode_tbl.svh": {
@@ -78,11 +79,12 @@
     },
     "v35_sfr.sv": {
       "upstream_sha256": "f72a2a6b50f2cd3e8b3bc317392262bfa8f4433193cd5283418b3b08d9b87f92",
-      "sha256": "57ab1c3224ac246a661310b8f708f6856fde61a436d0e7e73608ef4147eeb9b8",
+      "sha256": "e8b20caf3add12de28eb9dc160b0bb30d2f5b6dca21f1effec476f10711d54cc",
       "changes": [
         "Port T input",
         "Port T reads its pins (upstream reads 00h)",
-        "Preserve pad history across shift and restore; correct TMF1 source in one-shot mode."
+        "Preserve pad history across shift and restore; correct TMF1 source in one-shot mode.",
+        "Drive P23 in output mode for the DT7 serial input clock."
       ]
     }
   }

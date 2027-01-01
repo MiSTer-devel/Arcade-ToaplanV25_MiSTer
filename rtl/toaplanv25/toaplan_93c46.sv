@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 `default_nettype none
-// 64 x 16 Microwire. The host owns the RAM only while the board is stopped.
+// Microwire x16 (93C46 or 93C66). The host owns the RAM only while the board is stopped.
 module toaplan_93c46 #(
+    parameter int ADDR_BITS = 6,
     parameter int PROGRAM_CLOCKS = 324000,
     parameter int BULK_CLOCKS = 486000,
     parameter bit STATE_SERVICE = 1'b0
@@ -10,10 +11,10 @@ module toaplan_93c46 #(
     input  wire logic        cs, sk, di,
     output logic        serial_out, busy, modified,
     input  wire logic        host_read, host_write,
-    input  wire logic [5:0]  host_addr,
+    input  wire logic [ADDR_BITS-1:0]  host_addr,
     input  wire logic [15:0] host_data,
     output logic [15:0] host_q,
-    input  wire logic [5:0]  inspect_addr,
+    input  wire logic [ADDR_BITS-1:0]  inspect_addr,
     input  wire logic        inspect_read,
     output logic [15:0] inspect_q,
 
@@ -29,33 +30,33 @@ module toaplan_93c46 #(
     logic sk_q, unlocked, bulk;
     wire rise = sk && !sk_q;
     logic [3:0] remaining;
-    logic [7:0] header;
-    wire [7:0] command = {header[6:0],di};
-    logic [5:0] address, program_addr;
+    logic [ADDR_BITS+1:0] header;
+    wire [ADDR_BITS+1:0] command = {header[ADDR_BITS:0],di};
+    logic [ADDR_BITS-1:0] address, program_addr;
     logic [15:0] shift, program_data, ram_q;
     wire [15:0] memory_q;
     logic [TIMER_BITS-1:0] timer;
     logic read_bit, read_prefetch;
     wire snapshot = !cold_reset && !host_owns && state_hold;
     wire active = !cold_reset && !host_owns && !snapshot;
-    wire commit = active && state==PROGRAM && (timer==0 || (bulk && program_addr!=6'd63));
+    wire commit = active && state==PROGRAM && (timer==0 || (bulk && program_addr!={ADDR_BITS{1'b1}}));
     wire state_ram_read,state_ram_write,state_serial_write,state_program_write;
-    wire [5:0] state_ram_addr;
+    wire [ADDR_BITS-1:0] state_ram_addr;
     wire [15:0] state_ram_data;
-    wire [63:0] serial_word = {16'd0,shift,program_addr,address,header,remaining,
+    wire [63:0] serial_word = {(34-3*ADDR_BITS)'(0),shift,program_addr,address,header,remaining,
                               read_prefetch,read_bit,bulk,unlocked,sk_q,state};
     wire [63:0] program_word = {32'(timer),program_data,memory_q};
-    wire [5:0] memory_addr = host_owns ? host_addr : state_ram_write ? state_ram_addr : commit ? program_addr : address;
+    wire [ADDR_BITS-1:0] memory_addr = host_owns ? host_addr : state_ram_write ? state_ram_addr : commit ? program_addr : address;
     wire memory_write = (host_owns && host_write && !cold_reset) || commit || state_ram_write;
     wire memory_read = !memory_write && !snapshot && (!host_owns || host_read);
-    (* ramstyle = "M10K" *) logic [15:0] memory [0:63];
+    (* ramstyle = "M10K" *) logic [15:0] memory [0:(1<<ADDR_BITS)-1];
 
     generate if (STATE_SERVICE) begin : eeprom_state
         typedef enum logic [1:0] {IDLE, ISSUE, RESPONSE, COMPLETE} phase_t;
         phase_t phase;
         logic writing;
         logic [1:0] beat;
-        logic [5:0] cell_addr;
+        logic [ADDR_BITS-1:0] cell_addr;
         logic use_restored_prefetch=1'b0;
         logic [15:0] restored_prefetch;
         assign memory_q = use_restored_prefetch ? restored_prefetch : ram_q;
@@ -99,7 +100,7 @@ module toaplan_93c46 #(
                 capture_valid,restore_ready,capture_word}='0;
     end endgenerate
 
-    initial for (int i=0; i<64; i++) memory[i] = 16'hffff;
+    initial for (int i=0; i<(1<<ADDR_BITS); i++) memory[i] = 16'hffff;
     // A paused upload sees the accepted program's final value; state capture always reads the physical cells.
     logic [15:0] inspect_ram_q;
     logic inspect_program;
@@ -127,7 +128,7 @@ module toaplan_93c46 #(
             timer <= '0;
         end else if (snapshot) begin
             if (state_serial_write) begin
-                {shift,program_addr,address,header,remaining,read_prefetch,read_bit,bulk,unlocked,sk_q} <= restore_word[47:3];
+                {shift,program_addr,address,header,remaining,read_prefetch,read_bit,bulk,unlocked,sk_q} <= restore_word[29+3*ADDR_BITS:3];
                 state <= state_t'(restore_word[2:0]);
             end
             if (state_program_write) begin
@@ -137,8 +138,9 @@ module toaplan_93c46 #(
         end else if (state==PROGRAM) begin
             if (timer!=0) timer <= timer-1'b1;
             if (commit) begin
-                if (bulk && program_addr!=6'd63) program_addr <= program_addr+6'd1;
-                else state <= cs ? DONE : START;
+                if (bulk && program_addr!={ADDR_BITS{1'b1}}) program_addr <= program_addr+1'b1;
+                else if (cs) state <= DONE;
+                else state <= START;
             end
         end else if (!cs) begin
             read_prefetch <= 1'b0;
@@ -149,7 +151,7 @@ module toaplan_93c46 #(
         end else begin
             case (state)
                 START: if (rise && di) begin
-                    remaining <= 4'd7;
+                    remaining <= 4'(ADDR_BITS+1);
                     header <= '0;
                     state <= HEADER;
                 end
@@ -157,11 +159,11 @@ module toaplan_93c46 #(
                     header <= command;
                     remaining <= remaining-4'd1;
                     if (remaining==0) begin
-                        program_addr <= command[5:0];
+                        program_addr <= command[ADDR_BITS-1:0];
                         bulk <= 1'b0;
-                        case (command[7:6])
+                        case (command[ADDR_BITS+:2])
                             2'b10: begin
-                                address <= command[5:0];
+                                address <= command[ADDR_BITS-1:0];
                                 read_bit <= 1'b0;
                                 read_prefetch <= 1'b1;
                                 remaining <= 4'd15;
@@ -175,18 +177,18 @@ module toaplan_93c46 #(
                                 program_data <= 16'hffff;
                                 state <= ARMED;
                             end
-                            default: case (command[5:4])
+                            default: case (command[ADDR_BITS-1-:2])
                                 2'b00: begin unlocked <= 1'b0; state <= DONE; end
                                 2'b11: begin unlocked <= 1'b1; state <= DONE; end
                                 2'b10: begin
                                     bulk <= 1'b1;
-                                    program_addr <= 6'd0;
+                                    program_addr <= '0;
                                     program_data <= 16'hffff;
                                     state <= ARMED;
                                 end
                                 2'b01: begin
                                     bulk <= 1'b1;
-                                    program_addr <= 6'd0;
+                                    program_addr <= '0;
                                     remaining <= 4'd15;
                                     state <= WRITE;
                                 end
@@ -199,7 +201,7 @@ module toaplan_93c46 #(
                     shift <= read_prefetch ? {memory_q[14:0],1'b0} : {shift[14:0],1'b0};
                     remaining <= remaining-4'd1;
                     read_prefetch <= remaining==0;
-                    if (remaining==0) address <= address+6'd1;
+                    if (remaining==0) address <= address+1'b1;
                 end
                 WRITE: if (rise) begin
                     shift <= {shift[14:0],di};

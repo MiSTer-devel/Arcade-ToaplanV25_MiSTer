@@ -587,11 +587,12 @@ module v35_sfr (
                       !(dk_io && !dm_ch), 1'b0};
     wire [7:0] p2v = (opmc2 & p2f) | (~opmc2 & ~opm2 & op2l);
     wire [7:0] p2d = opmc2 | ~opm2;
-    wire [31:0] pv = {5'd0, rsck_0, txd1, txd0, 1'b0, p2v[6:4], 1'b0,
-                      p2v[2:1], 1'b0, ~opm1f[7] & op1l[7], opmc1[6] ? sck0 : op1l[6],
+    // DT7 uses P23 as the shift clock for both serial control chains.
+    wire [31:0] pv = {5'd0, rsck_0, txd1, txd0, 1'b0, p2v[6:1], 1'b0,
+                      ~opm1f[7] & op1l[7], opmc1[6] ? sck0 : op1l[6],
                       opmc1[5] ? otout : op1l[5], ~opm1f[4] & op1l[4], intak_n, 3'd0,
                       opmc0[7] ? ck_d : ~opm0[7] & op0l[7], ~opm0[6:0] & op0l[6:0]};
-    wire [31:0] pd = {5'h1F, rsck_oe0, 2'b11, 1'b1, p2d[6:4], 1'b1, p2d[2:1], 1'b1, ~opm1f[7],
+    wire [31:0] pd = {5'h1F, rsck_oe0, 2'b11, 1'b1, p2d[6:1], 1'b1, ~opm1f[7],
                       opmc1[6] || !opm1f[6], opmc1[5] || !opm1f[5], ~opm1f[4], opmc1[3], 3'b111,
                       opmc0[7] || !opm0[7], ~opm0[6:0]};
     // The first pin update after the resume shift takes the new OE and
@@ -604,7 +605,7 @@ module v35_sfr (
     // the output ports read off `pins`. Each bit's enable and the output functions' PMC selects
     // are registered beside `pins` on the clocks it loads, so an enable and a named function move
     // on the clock their pin does. The enables are `pd`'s keeper bits; the pins the CPU never
-    // drives (P10-P12, P20, P23, P27) have enable 0
+    // drives (P10-P12, P20, P27) have enable 0
     reg  [7:0] pfs = 8'd0;      // the selects: PMC1 bits 5, 6 (TOUT, /SCK0), PMC2 bits 1, 2, 4, 5, 6,
                                 // PMC0 bit 7 (CLKOUT)
     initial begin
@@ -617,7 +618,7 @@ module v35_sfr (
         if (!ss_sh && !(ss_sw && (ss_a[4:0] == 5'd22 || ss_a[4:0] == 5'd23))) begin
             p0_oe <= pd[7:0];
             p1_oe <= pd[15:8] & 8'hF8;
-            p2_oe <= pd[23:16] & 8'h76;
+            p2_oe <= pd[23:16] & 8'h7E;
             rsck0_oe <= pd[26];
             pfs <= {opmc0[7], opmc2[6:4], opmc2[2:1], opmc1[6:5]};
         end

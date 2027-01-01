@@ -12,6 +12,7 @@
 | [**Grind Stormer - V-Five**](https://en.wikipedia.org/wiki/Grind_Stormer) |
 | [**Knuckle Bash**](https://en.wikipedia.org/wiki/Knuckle_Bash) |
 | [**Batsugun / Special Version**](https://en.wikipedia.org/wiki/Batsugun) |
+| **Dynamic Trial 7 / Car Fighting** (prototype) |
 
 **This core adds `[MD]` to the MRA names, allowing them be installed alongside any future versions**
 
@@ -26,6 +27,33 @@ filter = !arcade-toaplanv25
 ```
 
 _If you have a board for one of the games in this core, and want to help improve it, please get in touch!_
+
+### Dynamic Trial 7 (DT7)
+
+Build the prototype from source and load **Dynamic Trial 7 (USA, Taito license)** with `dt7.zip`.
+Regional presets, including **Car Fighting (Korea, Taito license)**, are in `_alternatives/_Dynamic Trial 7`.
+Each MRA supplies a 512-byte EEPROM preset and keeps a separate NVRAM file.
+
+The MRAs apply the prototype coinage fix documented in MAME's `dt7.cpp` at load time.
+New USA EEPROMs start with Discount Coin off.
+
+MiSTer assigns controller 1 to the left seat and controller 2 to the right seat.
+Map **Coin** and **Start** on each pad. Selecting a different monitor changes
+the displayed seat and audio. Both players keep their original controls.
+
+| Input | Seat 1 (left) | Seat 2 (right) |
+| --- | --- | --- |
+| Coin | P1 Select or **5** | P2 Select or **7** |
+| Start | P1 Start or **1** | P2 Start or **2** |
+| Service credit | **9** | **0** |
+| Up / Down / Left / Right | Arrow keys | R / F / D / G |
+| Accelerator / Brake / Weapon | Ctrl / Alt / Space | A / S / Q |
+
+The arcade coin slots are numbered in pairs. **6** feeds the left cabinet’s second slot.
+
+Under **Video Settings**, **DT7 Monitor** selects the single-screen picture and audio. Set **DT7 HDMI** to **Both Monitors** to display both cabinets side by side at 480×320. Direct Video follows the selected monitor.
+
+DT7 supports EEPROM saves. Save states are disabled for this board.
 
 ### Save states
 

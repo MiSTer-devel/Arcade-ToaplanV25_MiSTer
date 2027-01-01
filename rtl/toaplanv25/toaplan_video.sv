@@ -28,6 +28,7 @@ module toaplan_video (
     input  wire logic [3:0][7:0]          gfx_rsp_tag,
     output logic [1:0]               tile_miss, object_miss,
     output logic [1:0][14:0]         fault,
+    output wire [1:0][10:0]      monitors,
     output logic [10:0]              palette_addr,
     input  wire logic [15:0]              palette_word,
     output logic [23:0]              rgb,
@@ -99,6 +100,7 @@ module toaplan_video (
     end endgenerate
     toaplan_profiles::features_t straps;
     assign straps = toaplan_profiles::features(board_id);
+    assign monitors = index;
     wire dogyuun_overlay = straps.gp_overlay;
     toaplan_pixel_mix mix (.gp1_present(gp_present[1]),.gp0_overlay(dogyuun_overlay),
         .gp0_index(index[0]),.gp1_index(index[1]),.index(palette_addr));
